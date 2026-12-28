@@ -9,11 +9,11 @@ class TextSwitcher {
     /// Cmd+C. Polling stops as soon as `changeCount` ticks. 500 ms is generous
     /// for slow Electron apps; well under the user-perceived latency budget
     /// for a hotkey gesture.
-    private static let copyTimeout: TimeInterval = 0.5
+    static let copyTimeout: TimeInterval = 0.5
 
     /// Interval between `changeCount` reads while waiting on Cmd+C. Reads are
     /// cheap, but each requeues `asyncAfter`, which has its own overhead.
-    private static let copyPollInterval: TimeInterval = 0.01
+    static let copyPollInterval: TimeInterval = 0.01
 
     /// `CGEventKeyboardSetUnicodeString` writes into a fixed UniChar buffer in
     /// the event payload. The documented & widely cited size is 20 UTF-16
@@ -142,43 +142,52 @@ class TextSwitcher {
 
     // MARK: - Main flow
 
+    /// Set while a conversion waits on the focused app, so that a second hotkey
+    /// press can't start another one on top of it.
+    var isConverting = false
+
+    var lastFlip: LastFlip?
+
+    /// Converts the selected text, or the text right before the cursor when
+    /// nothing is selected.
     func switchSelectedText() {
         guard AXIsProcessTrusted() else {
             Self.showAccessibilityNotification()
             return
         }
 
-        Self.diag("--- switchSelectedText start ---")
-
         // Capture the focused-app bundle ID up front; we'll need it later
         // to pick the settle delay. Doing it before Cmd+C makes it robust
         // against any focus transitions during polling.
         let frontBundleID = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
-        Self.diag("front app: \(frontBundleID ?? "<unknown>")")
+        startConversion(
+            frontBundleID: frontBundleID,
+            pasteboard: .general,
+            knownEmptySelection: Self.focusedFieldHasEmptySelection()
+        )
+    }
 
-        let pasteboard = NSPasteboard.general
+    func startConversion(frontBundleID: String?, pasteboard: NSPasteboard, knownEmptySelection: Bool) {
+        guard !isConverting else { return }
+        isConverting = true
+
+        Self.diag("--- startConversion ---")
+        Self.diag("front app: \(frontBundleID ?? "<unknown>") knownEmptySelection=\(knownEmptySelection)")
+
         let savedItems = Self.snapshot(of: pasteboard)
-        pasteboard.clearContents()
-        let baselineChangeCount = pasteboard.changeCount
-
-        Self.simulateKeyStroke(keyCode: CGKeyCode(kVK_ANSI_C), flags: .maskCommand)
-        Self.diag("posted Cmd+C, baselineChangeCount=\(baselineChangeCount)")
-
-        // Capture self strongly. The clipboard was just cleared; if a
+        if knownEmptySelection, Self.canConvertBeforeCursor(in: frontBundleID) {
+            convertTextBeforeCursor(savedItems: savedItems, pasteboard: pasteboard)
+            return
+        }
+        // Capture self strongly. The clipboard gets cleared; if a
         // `[weak self]` early-returned because self deallocated mid-poll,
         // the user's clipboard would stay cleared. TextSwitcher is owned by
         // AppDelegate for the app's lifetime, so the only extra retention
         // here is ~500 ms during the hotkey operation — no cycle, since
         // this closure is not stored on self.
-        Self.pollForClipboardChange(
-            initialChangeCount: baselineChangeCount,
-            timeout: Self.copyTimeout,
-            pollInterval: Self.copyPollInterval,
-            pasteboard: pasteboard
-        ) { didChange in
+        Self.copySelection(to: pasteboard) { copied in
             self.completeConversion(
-                copied: didChange,
-                copiedText: pasteboard.string(forType: .string),
+                copied: copied,
                 savedItems: savedItems,
                 pasteboard: pasteboard,
                 frontBundleID: frontBundleID
@@ -187,15 +196,16 @@ class TextSwitcher {
     }
 
     private func completeConversion(
-        copied: Bool,
-        copiedText: String?,
+        copied: CopyResult,
         savedItems: [ItemSnapshot],
         pasteboard: NSPasteboard,
         frontBundleID: String?
     ) {
-        Self.diag("poll completion copied=\(copied) textLen=\(copiedText?.count ?? -1)")
-
-        guard copied, let text = copiedText, !text.isEmpty else {
+        guard case .text(let text) = copied else {
+            if copied == .nothing, Self.canConvertBeforeCursor(in: frontBundleID) {
+                convertTextBeforeCursor(savedItems: savedItems, pasteboard: pasteboard)
+                return
+            }
             Self.diag("bail — no text from clipboard")
             // Cmd+C put nothing on the clipboard — almost always because no
             // text was selected, or the focused app grabbed the mouse so the
@@ -204,10 +214,12 @@ class TextSwitcher {
             // hold Option). Without feedback this is an invisible no-op that
             // reads as "the hotkey is broken." A beep makes "fired but found
             // nothing to convert" audible so the cause is obvious.
-            NSSound.beep()
+            Self.beep()
             Self.restoreClipboard(savedItems, to: pasteboard)
+            isConverting = false
             return
         }
+        defer { isConverting = false }
 
         guard KeyboardLayoutMap.installedLayouts().count >= 2 else {
             showSingleLayoutNotification()
@@ -258,6 +270,7 @@ class TextSwitcher {
             Thread.sleep(forTimeInterval: Self.terminalSettleDelay)
             Self.injectUnicode(converted)
         }
+        lastFlip = LastFlip(line: nil, original: text, converted: converted, direction: direction)
         Self.diag("injection done")
 
         if UserDefaults.standard.switchLayoutAfterConversion {
@@ -379,7 +392,7 @@ class TextSwitcher {
         else { return }
         event.flags = []
         event.keyboardSetUnicodeString(stringLength: buffer.count, unicodeString: buffer.baseAddress)
-        event.post(tap: .cghidEventTap)
+        postEvent(event)
     }
 
     /// Split `string` into UTF-16 segments of at most `maxCodeUnits` units,
@@ -426,14 +439,24 @@ class TextSwitcher {
 
     // MARK: - Keyboard simulation
 
-    static func simulateKeyStroke(keyCode: CGKeyCode, flags: CGEventFlags) {
+    /// Where synthesized events go. Tests replace it to drive a field of their own.
+    static var postEvent: (CGEvent) -> Void = { $0.post(tap: .cghidEventTap) }
+
+    static var beep: () -> Void = { NSSound.beep() }
+
+    /// - Parameter character: overrides the character the active layout gives this key.
+    static func simulateKeyStroke(keyCode: CGKeyCode, flags: CGEventFlags, character: Character? = nil) {
         guard let keyDown = CGEvent(keyboardEventSource: eventSource, virtualKey: keyCode, keyDown: true),
               let keyUp = CGEvent(keyboardEventSource: eventSource, virtualKey: keyCode, keyDown: false)
         else { return }
-        keyDown.flags = flags
-        keyUp.flags = flags
-        keyDown.post(tap: .cghidEventTap)
-        keyUp.post(tap: .cghidEventTap)
+        for event in [keyDown, keyUp] {
+            event.flags = flags
+            if let character {
+                let units = Array(String(character).utf16)
+                event.keyboardSetUnicodeString(stringLength: units.count, unicodeString: units)
+            }
+            postEvent(event)
+        }
     }
 
     // MARK: - Notifications

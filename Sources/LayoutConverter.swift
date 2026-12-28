@@ -8,9 +8,27 @@ enum ConversionDirection {
     case layoutBToA
     /// Auto-detect direction from text content.
     case auto
+
+    var reversed: ConversionDirection {
+        switch self {
+        case .layoutAToB: return .layoutBToA
+        case .layoutBToA: return .layoutAToB
+        case .auto: return .auto
+        }
+    }
 }
 
 class LayoutConverter {
+
+    /// The layouts to convert between. With 3+ installed, that is the pair the
+    /// user most recently switched between.
+    static func workingLayouts() -> [LayoutInfo] {
+        let layouts = KeyboardLayoutMap.installedLayouts()
+        if layouts.count > 2, let pair = KeyboardLayoutMap.recentLayoutPair() {
+            return [pair.current, pair.previous]
+        }
+        return layouts
+    }
 
     /// Convert text between the user's installed keyboard layouts.
     /// Auto-detects which layout produced the text and converts to the other.
@@ -21,13 +39,7 @@ class LayoutConverter {
             return (text, .auto)
         }
 
-        // For 3+ layouts, narrow down to the user's recent pair.
-        let workingLayouts: [LayoutInfo]
-        if layouts.count > 2, let pair = KeyboardLayoutMap.recentLayoutPair() {
-            workingLayouts = [pair.current, pair.previous]
-        } else {
-            workingLayouts = layouts
-        }
+        let workingLayouts = Self.workingLayouts()
 
         let resolvedDirection: ConversionDirection
         let sourceLayout: LayoutInfo
@@ -59,14 +71,7 @@ class LayoutConverter {
         let layouts = KeyboardLayoutMap.installedLayouts()
         guard layouts.count >= 2 else { return .auto }
 
-        let workingLayouts: [LayoutInfo]
-        if layouts.count > 2, let pair = KeyboardLayoutMap.recentLayoutPair() {
-            workingLayouts = [pair.current, pair.previous]
-        } else {
-            workingLayouts = layouts
-        }
-
-        let detected = detectSourceLayout(text, layouts: workingLayouts)
+        let detected = detectSourceLayout(text, layouts: workingLayouts())
         return detected.direction
     }
 
