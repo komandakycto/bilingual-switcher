@@ -176,6 +176,53 @@ final class ConvertBeforeCursorTests: XCTestCase {
         pressHotkey()
         XCTAssertEqual(field.pasteboard.string(forType: .string), "mine")
     }
+
+    // MARK: - Fields that copy text from outside when nothing is selected in them
+
+    func testIgnoresTextFromOutsideTheField() {
+        field.outsideText = "Hello everyone"
+        field.type("Всем ghbdtn")
+        pressHotkey(knownEmptySelection: false)
+        XCTAssertEqual(field.text, "Всем привет")
+        pressHotkey(knownEmptySelection: false)
+        XCTAssertEqual(field.text, "Всем ghbdtn")
+    }
+
+    func testIgnoresTextFromOutsideThatSharesALetterWithTheField() {
+        field.outsideText = "night"
+        field.type("ghbdtn")
+        pressHotkey(knownEmptySelection: false)
+        XCTAssertEqual(field.text, "привет")
+    }
+
+    func testConvertsARealSelectionInAFieldThatCopiesOutsideText() {
+        for (selection, expected) in [
+            (5..<11, "Всем привет"), (5..<7, "Всем прbdtn"), (5..<6, "Всем пhbdtn")
+        ] {
+            field.selection = 0..<field.text.count
+            field.type("Всем ghbdtn")
+            field.outsideText = "Hello everyone"
+            field.selection = selection
+            pressHotkey(knownEmptySelection: false)
+            XCTAssertEqual(field.text, expected)
+        }
+    }
+
+    func testConvertsAWholeSelectedFieldThatCopiesOutsideText() {
+        field.outsideText = "Hello everyone"
+        field.type("ghbdtn")
+        field.selection = 0..<6
+        pressHotkey(knownEmptySelection: false)
+        XCTAssertEqual(field.text, "привет")
+    }
+
+    func testBeepsOnAnEmptyLineOfAFieldThatCopiesOutsideText() {
+        field.outsideText = "Hello everyone"
+        field.type("Всем\n")
+        pressHotkey(knownEmptySelection: false)
+        XCTAssertEqual(field.text, "Всем\n")
+        XCTAssertEqual(beeps, 1)
+    }
 }
 
 private final class FakeTextField {
@@ -184,6 +231,8 @@ private final class FakeTextField {
     var copiesLineWithoutSelection = false
     var copiesEmptyStringWithoutSelection = false
     var copiesImage = false
+    /// What a web field copies while nothing is selected in it.
+    var outsideText: String?
     var textDelay: TimeInterval = 0
     private(set) var replacedText = ""
 
@@ -230,6 +279,8 @@ private final class FakeTextField {
             focus = lineStart
         } else if flags == [.maskControl, .maskShift], string == "B" {
             if !ignoresBackwardSelection { focus = max(0, focus - 1) }
+        } else if flags == [.maskControl, .maskShift], string == "F" {
+            focus = min(characters.count, focus + 1)
         } else if flags == .maskControl, string == "f" {
             let end = selection.isEmpty ? min(focus + 1, characters.count) : selection.upperBound
             selection = end..<end
@@ -250,6 +301,10 @@ private final class FakeTextField {
             DispatchQueue.main.asyncAfter(deadline: .now() + textDelay) { [pasteboard] in
                 pasteboard.setString(copied, forType: .string)
             }
+        } else if let outsideText {
+            pasteboard.clearContents()
+            pasteboard.setString(selection.isEmpty ? outsideText : String(characters[selection]), forType: .string)
+            pasteboard.setString("https://example.com", forType: .init("org.chromium.source-url"))
         } else if selection.isEmpty, copiesEmptyStringWithoutSelection {
             pasteboard.clearContents()
             pasteboard.setString("", forType: .string)

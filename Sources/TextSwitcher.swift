@@ -186,12 +186,20 @@ class TextSwitcher {
         // here is ~500 ms during the hotkey operation — no cycle, since
         // this closure is not stored on self.
         Self.copySelection(to: pasteboard) { copied in
-            self.completeConversion(
-                copied: copied,
-                savedItems: savedItems,
-                pasteboard: pasteboard,
-                frontBundleID: frontBundleID
-            )
+            Self.findOutsideText(in: copied, bundleID: frontBundleID, pasteboard: pasteboard) { outsideText in
+                if let outsideText {
+                    self.convertTextBeforeCursor(
+                        savedItems: savedItems, pasteboard: pasteboard, outsideText: outsideText
+                    )
+                    return
+                }
+                self.completeConversion(
+                    copied: copied,
+                    savedItems: savedItems,
+                    pasteboard: pasteboard,
+                    frontBundleID: frontBundleID
+                )
+            }
         }
     }
 

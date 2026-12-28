@@ -57,14 +57,17 @@ extension TextSwitcher {
         return CursorEdit(head: head, target: stretch, replacement: converted, direction: direction)
     }
 
-    func convertTextBeforeCursor(savedItems: [ItemSnapshot], pasteboard: NSPasteboard) {
+    /// - Parameter outsideText: what the field copies when nothing is selected in it.
+    func convertTextBeforeCursor(
+        savedItems: [ItemSnapshot], pasteboard: NSPasteboard, outsideText: String? = nil
+    ) {
         // A physically held hotkey modifier would turn the keystrokes below
         // into other shortcuts.
         Self.waitForModifierRelease()
 
         Self.selectToLineStart()
         Self.copySelection(to: pasteboard) { copied in
-            guard case .text(let text) = copied else {
+            guard case .text(let text) = copied, text != outsideText else {
                 Self.diag("bail — nothing before the cursor")
                 self.finishCursorEdit(success: false, savedItems: savedItems, pasteboard: pasteboard)
                 return
@@ -143,6 +146,10 @@ extension TextSwitcher {
         }
     }
 
+    private static func selectForward() {
+        simulateKeyStroke(keyCode: CGKeyCode(kVK_ANSI_F), flags: [.maskControl, .maskShift], character: "F")
+    }
+
     // MARK: - Copying
 
     enum CopyResult: Equatable {
@@ -195,6 +202,50 @@ extension TextSwitcher {
             } else {
                 waitForText(on: pasteboard, until: deadline, completion: completion)
             }
+        }
+    }
+
+    // MARK: - Detecting text from outside the field
+
+    /// Chromium marks everything a page copies, WebKit what the page's own
+    /// script put on the clipboard.
+    private static let webCopyTypes: Set<NSPasteboard.PasteboardType> = [
+        .init("org.chromium.source-url"),
+        .init("com.apple.WebKit.custom-pasteboard-data")
+    ]
+
+    /// Calls `completion` with the copied text if it isn't selected in the
+    /// focused field, and with nil if it is.
+    ///
+    /// A web page can answer Cmd+C itself. A comment box, for example, may copy
+    /// the text it comments on while nothing is selected in the box. To tell,
+    /// step the selection back by one character and copy again: a bare cursor
+    /// then has exactly one character selected.
+    static func findOutsideText(
+        in copied: CopyResult, bundleID: String?, pasteboard: NSPasteboard, completion: @escaping (String?) -> Void
+    ) {
+        guard case .text(let text) = copied, canConvertBeforeCursor(in: bundleID),
+              let types = pasteboard.types, !webCopyTypes.isDisjoint(with: types) else {
+            completion(nil)
+            return
+        }
+        waitForModifierRelease()
+        selectBackward(characters: 1)
+        copySelection(to: pasteboard) { stepped in
+            // At the very start of the field there is nothing to step over.
+            guard stepped != .text(text) else {
+                completion(nil)
+                return
+            }
+            selectForward()
+            guard case .text(let character) = stepped, character.count == 1 else {
+                completion(nil)
+                return
+            }
+            // A selection of two characters also shrinks to one.
+            let isSelected = text.count == 2 && text.contains(character)
+            diag("copied text is selected in the field: \(isSelected)")
+            completion(isSelected ? nil : text)
         }
     }
 
