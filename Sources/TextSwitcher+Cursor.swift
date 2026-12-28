@@ -41,7 +41,7 @@ extension TextSwitcher {
     /// Decide what to replace, given the text between the line start and the cursor.
     ///
     /// Undo has to be explicit. Converting again would not reverse a mixed line:
-    /// once "היי akuo" became "היי שלום" the whole line is one Hebrew stretch.
+    /// once "Всем ghbdtn" became "Всем привет" the whole line is one Russian stretch.
     static func planCursorEdit(textBeforeCursor text: String, lastFlip: LastFlip?) -> CursorEdit? {
         if let lastFlip, lastFlip.isIntact(in: text) {
             return CursorEdit(

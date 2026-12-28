@@ -2,12 +2,11 @@ import XCTest
 
 final class TrailingStretchTests: XCTestCase {
 
-    /// Digits, spaces, punctuation and capitals can be typed in both layouts,
-    /// as with the macOS ABC and Hebrew layouts.
-    private static let shared = Set<Character>(" ,.;'/?!-0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+    /// Digits, spaces and punctuation can be typed in both layouts.
+    private static let shared = Set<Character>(" ,.;'/?!-0123456789")
     private let characterSets = [
-        shared.union("abcdefghijklmnopqrstuvwxyz"),
-        shared.union("אבגדהוזחטיכלמנסעפצקרשתךםןףץ")
+        shared.union("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"),
+        shared.union("абвгдеёжзийклмнопрстуфхцчшщъыьэюяАБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ")
     ]
 
     private func assertSplit(
@@ -20,38 +19,38 @@ final class TrailingStretchTests: XCTestCase {
     }
 
     func testOneLanguageTakesTheWholeLine() {
-        assertSplit("akuo nv akunl", "", "akuo nv akunl")
-        assertSplit("יקךךם", "", "יקךךם")
+        assertSplit("ghbdtn rfr ltkf", "", "ghbdtn rfr ltkf")
+        assertSplit("руддщ", "", "руддщ")
     }
 
     func testStopsWhereTheOtherLanguageBegins() {
-        assertSplit("היי מורן מה שלומך akuo", "היי מורן מה שלומך ", "akuo")
-        assertSplit("thanks יקךךם יקךךם", "thanks ", "יקךךם יקךךם")
+        assertSplit("Добрый день всем ghbdtn", "Добрый день всем ", "ghbdtn")
+        assertSplit("thanks руддщ руддщ", "thanks ", "руддщ руддщ")
     }
 
     func testTakesOnlyTheLastStretchOfThatLanguage() {
-        assertSplit("hello מה שלומך akuo", "hello מה שלומך ", "akuo")
+        assertSplit("hello всем ghbdtn", "hello всем ", "ghbdtn")
     }
 
     func testPunctuationBelongsToTheWordItTouches() {
-        assertSplit("היי, akuo", "היי, ", "akuo")
-        // The comma key types ת in Hebrew: ",usv" is "תודה".
-        assertSplit("היי ,usv", "היי ", ",usv")
-        assertSplit("היי, ,usv", "היי, ", ",usv")
-        assertSplit("היי - akuo", "היי - ", "akuo")
+        assertSplit("Да, ghbdtn", "Да, ", "ghbdtn")
+        // The comma key types б in Russian: ",eltn" is "будет".
+        assertSplit("Да ,eltn", "Да ", ",eltn")
+        assertSplit("Да, ,eltn", "Да, ", ",eltn")
+        assertSplit("Да - ghbdtn", "Да - ", "ghbdtn")
     }
 
     func testKeepsTrailingSpacesAndPunctuation() {
-        assertSplit("היי akuo? ", "היי ", "akuo? ")
+        assertSplit("Да ghbdtn? ", "Да ", "ghbdtn? ")
     }
 
     func testWordsGluedTogetherSplitAtTheLanguageChange() {
-        assertSplit("הakuo", "ה", "akuo")
+        assertSplit("поghbdtn", "по", "ghbdtn")
     }
 
     func testNeverCrossesIntoAnEarlierLine() {
-        assertSplit("akuo\nnv", "akuo\n", "nv")
-        assertSplit("akuo\n", "akuo\n", "")
+        assertSplit("ghbdtn\ndctv", "ghbdtn\n", "dctv")
+        assertSplit("ghbdtn\n", "ghbdtn\n", "")
     }
 
     func testTextWithoutAnyLanguageIsOneStretch() {

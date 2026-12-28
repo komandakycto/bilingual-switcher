@@ -12,10 +12,10 @@ final class ConvertBeforeCursorTests: XCTestCase {
     private var switchLayoutSetting = false
 
     override func setUpWithError() throws {
-        let ids = KeyboardLayoutMap.installedLayouts().map(\.id)
-        guard ids.count == 2, ids.contains(where: { $0.hasSuffix(".Hebrew") }),
-              ids.contains(where: { $0.hasSuffix(".ABC") || $0.hasSuffix(".US") }) else {
-            throw XCTSkip("English and Hebrew layouts required")
+        let layouts = LayoutConverter.workingLayouts()
+        guard layouts.contains(where: { $0.languages.contains("en") }),
+              layouts.contains(where: { $0.languages.contains("ru") }) else {
+            throw XCTSkip("EN+RU layouts required")
         }
         field = FakeTextField()
         switcher = TextSwitcher()
@@ -49,61 +49,61 @@ final class ConvertBeforeCursorTests: XCTestCase {
     }
 
     func testConvertsAWholeWrongLine() {
-        field.type("akuo nv akunl")
+        field.type("dctv ghbdtn")
         pressHotkey()
-        XCTAssertEqual(field.text, "שלום מה שלומך")
+        XCTAssertEqual(field.text, "всем привет")
     }
 
-    func testConvertsHebrewLettersToEnglish() {
-        field.type("יקךךם")
+    func testConvertsRussianLettersToEnglish() {
+        field.type("руддщ")
         pressHotkey()
         XCTAssertEqual(field.text, "hello")
     }
 
     func testLeavesTheCorrectPartOfTheLineAlone() {
-        field.type("היי מורן מה שלומך akuo")
+        field.type("Добрый день всем ghbdtn")
         pressHotkey()
-        XCTAssertEqual(field.text, "היי מורן מה שלומך שלום")
-        XCTAssertEqual(field.replacedText, "akuo", "the correct part must not be retyped")
+        XCTAssertEqual(field.text, "Добрый день всем привет")
+        XCTAssertEqual(field.replacedText, "ghbdtn", "the correct part must not be retyped")
     }
 
     func testLeavesOtherLinesAndTextAfterTheCursorAlone() {
-        field.type("akuo\nakuo")
-        field.append("|nv")
+        field.type("ghbdtn\nghbdtn")
+        field.append("|dctv")
         pressHotkey()
-        XCTAssertEqual(field.text, "akuo\nשלום|nv")
+        XCTAssertEqual(field.text, "ghbdtn\nпривет|dctv")
     }
 
     func testWorksWhenTheAppDoesNotReportItsSelection() {
-        field.type("akuo")
+        field.type("ghbdtn")
         pressHotkey(knownEmptySelection: false)
-        XCTAssertEqual(field.text, "שלום")
+        XCTAssertEqual(field.text, "привет")
     }
 
     func testPressingAgainUndoes() {
-        field.type("היי מורן מה שלומך akuo")
+        field.type("Добрый день всем ghbdtn")
         pressHotkey()
         pressHotkey()
-        XCTAssertEqual(field.text, "היי מורן מה שלומך akuo")
+        XCTAssertEqual(field.text, "Добрый день всем ghbdtn")
         pressHotkey()
-        XCTAssertEqual(field.text, "היי מורן מה שלומך שלום")
+        XCTAssertEqual(field.text, "Добрый день всем привет")
     }
 
     func testPressingAgainAfterConvertingASelectionUndoes() {
-        field.type("היי akuo")
-        field.selection = 4..<8
+        field.type("Всем ghbdtn")
+        field.selection = 5..<11
         pressHotkey(knownEmptySelection: false)
-        XCTAssertEqual(field.text, "היי שלום")
+        XCTAssertEqual(field.text, "Всем привет")
         pressHotkey()
-        XCTAssertEqual(field.text, "היי akuo")
+        XCTAssertEqual(field.text, "Всем ghbdtn")
     }
 
     func testTypingInBetweenStartsOver() {
-        field.type("akuo")
+        field.type("ghbdtn")
         pressHotkey()
-        field.type(" nv")
+        field.type(" dctv")
         pressHotkey()
-        XCTAssertEqual(field.text, "שלום מה")
+        XCTAssertEqual(field.text, "привет всем")
     }
 
     func testBeepsAndChangesNothingInAnEmptyField() {
@@ -121,58 +121,58 @@ final class ConvertBeforeCursorTests: XCTestCase {
     }
 
     func testChangesNothingWhenTheStretchCannotBeSelected() {
-        field.type("היי akuo")
+        field.type("Всем ghbdtn")
         field.ignoresBackwardSelection = true
         pressHotkey()
-        XCTAssertEqual(field.text, "היי akuo")
+        XCTAssertEqual(field.text, "Всем ghbdtn")
         XCTAssertEqual(beeps, 1)
     }
 
     func testTerminalStillOnlyBeeps() {
-        field.type("akuo")
+        field.type("ghbdtn")
         pressHotkey(app: "com.apple.Terminal")
-        XCTAssertEqual(field.text, "akuo")
+        XCTAssertEqual(field.text, "ghbdtn")
         XCTAssertEqual(beeps, 1)
     }
 
     func testEditorThatCopiesTheLineWithoutASelection() {
-        field.type("akuo")
+        field.type("ghbdtn")
         field.copiesLineWithoutSelection = true
         pressHotkey(app: "com.microsoft.VSCode", knownEmptySelection: false)
-        XCTAssertEqual(field.text, "שלום")
+        XCTAssertEqual(field.text, "привет")
     }
 
     /// WebKit announces a copy before it writes the text.
     func testWaitsForTextThatArrivesAfterTheCopyIsAnnounced() {
         field.pasteboard.clearContents()
         field.pasteboard.setString("mine", forType: .string)
-        field.type("היי akuo")
+        field.type("Всем ghbdtn")
         field.textDelay = 0.05
         pressHotkey()
-        XCTAssertEqual(field.text, "היי שלום")
+        XCTAssertEqual(field.text, "Всем привет")
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         XCTAssertEqual(field.pasteboard.string(forType: .string), "mine")
     }
 
     func testAppThatCopiesAnEmptyStringWithoutASelection() {
-        field.type("akuo")
+        field.type("ghbdtn")
         field.copiesEmptyStringWithoutSelection = true
         pressHotkey(knownEmptySelection: false)
-        XCTAssertEqual(field.text, "שלום")
+        XCTAssertEqual(field.text, "привет")
     }
 
     func testSelectionWithoutTextOnlyBeeps() {
-        field.type("akuo")
+        field.type("ghbdtn")
         field.copiesImage = true
         pressHotkey(knownEmptySelection: false)
-        XCTAssertEqual(field.text, "akuo")
+        XCTAssertEqual(field.text, "ghbdtn")
         XCTAssertEqual(beeps, 1)
     }
 
     func testRestoresTheClipboard() {
         field.pasteboard.clearContents()
         field.pasteboard.setString("mine", forType: .string)
-        field.type("היי akuo")
+        field.type("Всем ghbdtn")
         pressHotkey()
         XCTAssertEqual(field.pasteboard.string(forType: .string), "mine")
     }

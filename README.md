@@ -137,7 +137,7 @@ make install   # copies to /Applications
 4. The text is converted in place
 
 With nothing selected, the app converts the text before the cursor, back to where
-the language changes or the line starts. In `היי מורן akuo` only `akuo` is
+the language changes or the line starts. In `Всем ghbdtn` only `ghbdtn` is
 converted. If two layouts share their letters, as QWERTY and AZERTY do, that is
 usually the whole line. Press the hotkey again to undo.
 

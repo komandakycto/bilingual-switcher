@@ -4,7 +4,7 @@ import Foundation
 ///
 /// Used when the hotkey fires with nothing selected. Only the end of the line is
 /// taken, because a line often mixes both languages on purpose: in
-/// "היי מורן akuo" the Hebrew is correct and only "akuo" needs converting.
+/// "Всем ghbdtn" the Russian is correct and only "ghbdtn" needs converting.
 enum TrailingStretch {
 
     /// Split the text before the cursor into the part to leave alone and the
@@ -32,8 +32,8 @@ enum TrailingStretch {
         guard let boundary = line[..<last].lastIndex(where: isOther) else { return wholeLine }
 
         // Punctuation next to the boundary belongs to the word it touches: in
-        // "היי, ,usv" the first comma ends a correct word, and the second is the
-        // letter ת of the word to convert.
+        // "Да, ,eltn" the first comma ends a correct word, and the second is the
+        // letter б of the word to convert.
         var start = line.index(after: boundary)
         if let firstOwned = line[start...].firstIndex(where: { owner(of: $0) == source }),
            let space = line[start..<firstOwned].lastIndex(where: \.isWhitespace) {
