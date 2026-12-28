@@ -25,7 +25,7 @@ No SPM or Xcode project — just `swiftc` via Makefile. The test target compiles
 **Data flow on hotkey press:**
 ```
 HotkeyManager (Carbon hotkey or NSEvent modifier monitor) → TextSwitcher.switchSelectedText()
-  → Cmd+C (copy selected text)
+  → Cmd+C (copy selected text; nothing selected → convertTextBeforeCursor() selects it first)
   → LayoutConverter.convert(text) {
       KeyboardLayoutMap.buildReverseMap(source)  // char → physical key
       KeyboardLayoutMap.buildCharacterMap(target) // physical key → char
@@ -39,6 +39,7 @@ HotkeyManager (Carbon hotkey or NSEvent modifier monitor) → TextSwitcher.switc
 - `KeyboardLayoutMap` — UCKeyTranslate wrapper. Enumerates installed layouts via TIS APIs, builds character maps per layout, caches them with NSLock thread safety. Observes `kTISNotifyEnabledKeyboardInputSourcesChanged` to invalidate on layout install/uninstall.
 - `LayoutConverter` — Detects source layout by scoring text against each layout's character set (unique chars weighted higher). For 3+ layouts, prefers the currently active layout as target via `TISCopyCurrentKeyboardInputSource`.
 - `TextSwitcher` — Orchestrates the copy→convert→paste flow using `CGEvent` keyboard simulation. The Right Arrow + N×Backspace pattern (instead of relying on Cmd+V replacing selection) fixes terminal apps where selection is visual-only.
+- `TextSwitcher+Cursor` — The no-selection path: Ctrl+Shift+A selects back to the line start, `TrailingStretch` finds the part typed in one layout, Ctrl+Shift+B re-selects exactly that part, and a second Cmd+C verifies it before typing. The Ctrl events carry a Latin character because AppKit matches these commands by character, so they fail under a non-Latin layout otherwise. `lastFlip` makes the next press an undo. A web field can answer Cmd+C with text from outside when nothing is selected in it, so `findOutsideText` steps the selection back one character and copies again: a single character means nothing was selected. Terminals are excluded.
 - `InputSourceSwitcher` — Activates the target layout after conversion. Uses current layout to determine counterpart (not hardcoded indices).
 - `HotkeyManager` — Global hotkey registration with a dual path, chosen by a sentinel key code (`modifierOnlyKeyCode = 0xFFFF`). Keyed shortcuts (e.g. ⌥⌘S) use Carbon `RegisterEventHotKey`; modifier-only combos (e.g. ⌥⌘) use a passive global `NSEvent` monitor (`ModifierOnlyHotkeyMonitor`). Both routes share `register()`/`unregister()`/`registrationFailed`. Settings in UserDefaults (`hotkeyKeyCode`/`hotkeyModifiers`, backward compatible). `HotkeyModifierHelper` converts Carbon masks ↔ normalized `NSEvent.ModifierFlags` and validates combos (≥2 modifiers). Needs only Accessibility (already required for CGEvent injection) — no Input Monitoring grant.
 - `ModifierTapDetector` — Pure fire-on-full-release state machine (no AppKit), the correctness core, heavily unit-tested. Arms when held modifiers exactly equal the target set; contaminates on any intervening key/mouse-down or extra modifier; fires only when all modifiers release cleanly. Firing on empty guarantees no modifier is held when the synthesized Cmd+C is posted.

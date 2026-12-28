@@ -20,7 +20,7 @@ Ever type a whole sentence only to realize your keyboard was in the wrong langua
 
 `Ghbdtn vbh!` instead of `Привет мир!` — or `Руддщ Цщкдв!` instead of `Hello World!`
 
-Select the text, press **⌥⌘S**, and it's fixed in place.
+Press **⌥⌘S** right after typing it, and it's fixed in place. Or select any text first.
 
 The app reads the character map of every layout macOS has installed, so it works
 for pairs that hardcoded English↔Russian tools can't reach: Greek, Hebrew,
@@ -133,9 +133,13 @@ make install   # copies to /Applications
 
 1. **Launch** the app — it appears as an icon in the menu bar
 2. **Grant Accessibility permission** when asked — System Settings → Privacy & Security → Accessibility (required to read/replace selected text). The app picks it up as soon as you turn it on; no restart needed.
-3. **Select** the wrongly-typed text in any app
-4. **Press the hotkey** (default: `⌥⌘S` — Option + Command + S)
-5. The text is converted in place
+3. **Press the hotkey** (default: `⌥⌘S` — Option + Command + S) right after the wrongly-typed text, or **select** the text first
+4. The text is converted in place
+
+With nothing selected, the app converts the text before the cursor, back to where
+the language changes or the line starts. In `Всем ghbdtn` only `ghbdtn` is
+converted. If two layouts share their letters, as QWERTY and AZERTY do, that is
+usually the whole line. Press the hotkey again to undo.
 
 > **Selecting text inside terminal TUIs (Claude Code, vim, htop, lazygit):** full-screen terminal apps capture the mouse, so a plain click-drag is sent to the app instead of creating a selection — leaving nothing for the hotkey to copy. Hold **Shift** while dragging in **kitty**, or **Option** in **iTerm2**, to force a real terminal selection (other terminals have a similar modifier to bypass mouse reporting), then press the hotkey. If you press the hotkey with nothing selected, the app beeps.
 
@@ -158,7 +162,7 @@ You can also bind a **modifier-only** combo like ⌥⌘ — press and release th
 
 The app uses the macOS `UCKeyTranslate` API to read the character map of every keyboard layout installed on your system. When triggered:
 
-1. Copies the selected text (simulates ⌘C)
+1. Copies the selected text (simulates ⌘C). With nothing selected, it first selects the text before the cursor
 2. Scores the text against each installed layout to detect which one produced it
 3. Converts each character via physical key codes: source layout char → key code → target layout char
 4. Deletes the original and pastes the result
